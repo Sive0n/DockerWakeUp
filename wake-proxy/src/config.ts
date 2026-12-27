@@ -32,6 +32,8 @@ export interface ServiceConfig {
   stopCommand?: string;
   /** Optional check that must succeed before idle shutdown. */
   canStopCommand?: string;
+  /** Keep this service awake while HTTP requests with bodies are in flight. */
+  trackUploads?: boolean;
   /** Command producing the wake page's log stream (default: `docker compose logs -f`) */
   logsCommand?: string;
   /** Extra hostnames that resolve to this service */

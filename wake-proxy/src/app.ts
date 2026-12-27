@@ -88,7 +88,7 @@ export function createApp(config: Config, services: ServiceMap): WakeProxyApp {
     const route =
       (prefixed && proxies[prefixed[1]] ? prefixed[1] : null) ?? router.routeForHost(req);
     if (!route || !proxies[route]) return next();
-    if (!trackUpload(route, req, res)) return;
+    if (services[route].trackUploads === true && !trackUpload(route, req, res)) return;
     proxies[route](req, res, next);
   });
 

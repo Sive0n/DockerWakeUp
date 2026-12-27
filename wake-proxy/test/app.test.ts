@@ -14,6 +14,7 @@ import { createApp, isLocalRequest, type WakeProxyApp } from "../src/app";
 import { indexServices, type Config } from "../src/config";
 import { getLastAccess } from "../src/lastAccess";
 import { getUpdateInfo } from "../src/updateChecker";
+import { claimIdleStop, releaseIdleStop } from "../src/uploadActivity";
 import {
   getFreePort,
   makeTempDir,
@@ -107,6 +108,27 @@ beforeEach(() => {
 const api = () => request(server);
 
 describe("createApp", () => {
+  it("only applies upload protection to opted-in services", async () => {
+    const services = [
+      { route: "upload-protected", target: up.url, trackUploads: true },
+      { route: "default", target: up.url },
+    ];
+    const { app } = createApp({ services }, indexServices(services));
+    claimIdleStop("upload-protected");
+    claimIdleStop("default");
+    try {
+      await request(app)
+        .post("/proxy/upload-protected/api/assets")
+        .send("test")
+        .expect(503)
+        .expect("Retry-After", "5");
+      await request(app).post("/proxy/default/api/assets").send("test").expect(200);
+    } finally {
+      releaseIdleStop("upload-protected");
+      releaseIdleStop("default");
+    }
+  });
+
   it("creates one proxy per HTTP service and none for tcp services", () => {
     expect(Object.keys(wakeApp.proxies).sort()).toEqual(["broken", "custom", "down", "up"]);
     expect(wakeApp.router.hosts["up.example.com"]).toBe("up");
