@@ -30,6 +30,8 @@ export interface ServiceConfig {
   startCommand?: string;
   /** Hook run after `docker compose stop`, or the whole stop when there is no composeDir */
   stopCommand?: string;
+  /** Optional check that must succeed before idle shutdown. */
+  canStopCommand?: string;
   /** Command producing the wake page's log stream (default: `docker compose logs -f`) */
   logsCommand?: string;
   /** Extra hostnames that resolve to this service */

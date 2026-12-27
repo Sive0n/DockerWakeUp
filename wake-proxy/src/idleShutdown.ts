@@ -15,6 +15,8 @@ export interface StoppableService {
   autoOff?: boolean;
   /** Post-stop hook run after `docker compose stop`, or the whole stop when there is no composeDir */
   stopCommand?: string;
+  /** Optional check that must succeed before idle shutdown. */
+  canStopCommand?: string;
 }
 
 /** How often idle services are looked for. */
@@ -60,7 +62,16 @@ export async function checkIdleServices(
       touchLastAccess(svc.route, now);
       continue;
     }
-    if (now - lastAccess > idleThresholdSec * 1000) stops.push(stopService(svc));
+    if (now - lastAccess > idleThresholdSec * 1000) {
+      stops.push(
+        stopService(
+          svc,
+          () =>
+            getWakeStatus(svc.route).state !== "starting" &&
+            getLastAccess(svc.route) === lastAccess,
+        ),
+      );
+    }
   }
   await Promise.all(stops);
 }
@@ -69,7 +80,7 @@ export async function checkIdleServices(
  * Stop one service: `docker compose stop` in its compose directory (when it
  * has one), then the `stopCommand` hook. Errors are logged, never thrown.
  */
-export async function stopService(svc: StoppableService): Promise<void> {
+export async function stopService(svc: StoppableService, stillIdle = () => true): Promise<void> {
   if (!svc.stopCommand && !svc.composeDir) {
     console.error(`Cannot stop idle service ${svc.route}: no composeDir or stopCommand set`);
     return;
@@ -83,6 +94,25 @@ export async function stopService(svc: StoppableService): Promise<void> {
       );
       return;
     }
+  }
+
+  if (svc.canStopCommand !== undefined) {
+    try {
+      if (typeof svc.canStopCommand !== "string" || !svc.canStopCommand.trim()) {
+        throw new Error("canStopCommand must be a non-empty string");
+      }
+      await runShell(svc.canStopCommand, cwd, 10_000);
+    } catch (e) {
+      console.warn(
+        "Deferred idle shutdown for " + svc.route + ": canStopCommand did not succeed",
+        stderrOf(e) || errorMessage(e),
+      );
+      return;
+    }
+    if (!stillIdle()) return;
+  }
+
+  if (svc.composeDir) {
     try {
       await runShell("docker compose stop", cwd);
     } catch (e) {

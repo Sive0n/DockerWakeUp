@@ -24,9 +24,9 @@ export interface CommandOutput {
  * Run a shell command line via `/bin/sh -c` (what `exec` does) in `cwd`.
  * Rejects with a `CommandError` on a non-zero exit.
  */
-export function runShell(command: string, cwd?: string): Promise<CommandOutput> {
+export function runShell(command: string, cwd?: string, timeout?: number): Promise<CommandOutput> {
   return new Promise((resolve, reject) => {
-    exec(command, { cwd }, (err, stdout, stderr) => {
+    exec(command, timeout === undefined ? { cwd } : { cwd, timeout }, (err, stdout, stderr) => {
       if (err) reject(new CommandError(err.message, stderr));
       else resolve({ stdout, stderr });
     });

@@ -97,6 +97,7 @@ is only returned to local requests).
 | `wakePage` | string (path) | global `wakePage` | Per-service startup page, overrides the global one. |
 | `showLogs` | boolean | `false` | **Opt-in**: set `true` to stream the container's logs on the startup page while it wakes. Off by default because anyone who can reach the URL can read the stream, and boot logs often contain config details. (Streaming is only ever possible during a wake — running and sleeping services never stream logs.) |
 | `startCommand` | string | — | Hook run **before** `docker compose up -d` when waking. Without a `composeDir` it *is* the start command (non-Docker services). |
+| `canStopCommand` | string | — | Optional shell check before idle shutdown. Exit zero to allow the stop. Any failure or a 10-second timeout defers shutdown until the next idle check. |
 | `stopCommand` | string | — | Hook run **after** `docker compose stop` on idle shutdown. Without a `composeDir` it *is* the stop command. |
 | `logsCommand` | string | — | Custom command for the startup page's log stream (default: `docker compose logs -f`). |
 

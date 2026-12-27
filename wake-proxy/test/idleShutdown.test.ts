@@ -73,6 +73,35 @@ describe("startIdleShutdownChecker", () => {
 describe("checkIdleServices", () => {
   const now = 1_000_000_000;
 
+  it("defers a busy service and retries on the next pass", async () => {
+    const lastAccess = now - 20_000;
+    touchLastAccess("app", lastAccess);
+    const services = { app: { route: "app", composeDir, canStopCommand: "./can-stop.sh" } };
+    runShell.mockRejectedValueOnce(new CommandError("busy", ""));
+    await checkIdleServices(services, 10, now);
+    expect(runShell).toHaveBeenCalledTimes(1);
+    expect(runShell).toHaveBeenCalledWith("./can-stop.sh", composeDir, 10_000);
+    expect(getLastAccess("app")).toBe(lastAccess);
+    expect(console.log).not.toHaveBeenCalledWith("Stopped idle service: app");
+
+    await checkIdleServices(services, 10, now + 1_000);
+    expect(runShell).toHaveBeenLastCalledWith("docker compose stop", composeDir);
+  });
+
+  it("continues running when new traffic arrives during the guard", async () => {
+    touchLastAccess("app", now - 20_000);
+    const services = {
+      app: { route: "app", stopCommand: "./stop.sh", canStopCommand: "./can-stop.sh" },
+    };
+    runShell.mockImplementationOnce(async () => {
+      touchLastAccess("app", now);
+      return ok;
+    });
+    await checkIdleServices(services, 10, now);
+    expect(runShell).toHaveBeenCalledTimes(1);
+    expect(runShell).toHaveBeenCalledWith("./can-stop.sh", undefined, 10_000);
+  });
+
   it("skips services exempt from idle shutdown", async () => {
     touchLastAccess("keep", now - 1_000_000);
     await checkIdleServices({ keep: { route: "keep", composeDir, autoOff: false } }, 10, now);
