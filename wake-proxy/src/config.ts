@@ -34,6 +34,8 @@ export interface ServiceConfig {
   canStopCommand?: string;
   /** Keep this service awake while HTTP requests with bodies are in flight. */
   trackUploads?: boolean;
+  /** Seconds without HTTP upload progress before closing the request. */
+  uploadIdleTimeout?: number;
   /** Command producing the wake page's log stream (default: `docker compose logs -f`) */
   logsCommand?: string;
   /** Extra hostnames that resolve to this service */

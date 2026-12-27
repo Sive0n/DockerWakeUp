@@ -11,7 +11,7 @@ import {
   stopService,
 } from "../src/idleShutdown";
 import { getLastAccess, touchLastAccess } from "../src/lastAccess";
-import { trackUpload } from "../src/uploadActivity";
+import { hasInFlightUploads, trackUpload } from "../src/uploadActivity";
 import { makeTempDir, mockConsole, useTempStateDir } from "./helpers";
 
 jest.mock("../src/shell", () => ({
@@ -146,6 +146,29 @@ describe("stopService", () => {
     req.headers["transfer-encoding"] = "chunked";
     return { req, res: new ServerResponse(req) };
   };
+
+  it("keeps a progressing upload and disconnects it when progress stops", async () => {
+    jest.useFakeTimers();
+    const pending = upload();
+    const disconnect = jest.spyOn(pending.res, "destroy").mockImplementation(() => {
+      pending.res.emit("close");
+      return pending.res;
+    });
+    expect(trackUpload("app", pending.req, pending.res, 1000)).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      jest.advanceTimersByTime(900);
+      expect(disconnect).not.toHaveBeenCalled();
+      pending.req.emit("data", Buffer.from("progress"));
+    }
+
+    await stopService({ route: "app", composeDir });
+    expect(runShell).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1000);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(hasInFlightUploads("app")).toBe(false);
+    await stopService({ route: "app", composeDir });
+    expect(runShell).toHaveBeenCalledWith("docker compose stop", composeDir);
+  });
 
   it("waits for concurrent uploads, including a client abort", async () => {
     const first = upload();

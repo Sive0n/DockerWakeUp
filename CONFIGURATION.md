@@ -99,10 +99,11 @@ is only returned to local requests).
 | `startCommand` | string | — | Hook run **before** `docker compose up -d` when waking. Without a `composeDir` it *is* the start command (non-Docker services). |
 | `canStopCommand` | string | — | Optional shell check before idle shutdown. Exit zero to allow the stop. Any failure or a 10-second timeout defers shutdown until the next idle check. |
 | `trackUploads` | boolean | `false` | Keep this service awake while HTTP requests with bodies are in flight. |
+| `uploadIdleTimeout` | number (seconds) | `120` | With `trackUploads` enabled, close an upload after this long without request or upstream response progress. |
 | `stopCommand` | string | — | Hook run **after** `docker compose stop` on idle shutdown. Without a `composeDir` it *is* the stop command. |
 | `logsCommand` | string | — | Custom command for the startup page's log stream (default: `docker compose logs -f`). |
 
-For services with `trackUploads` enabled, HTTP requests with a body keep the service awake until the response finishes or closes. The idle clock restarts when such a request ends. If a body-bearing request arrives after idle shutdown has begun, the proxy responds with `503` and `Retry-After` so the client can retry.
+For services with `trackUploads` enabled, HTTP requests with a body keep the service awake until the response finishes or closes. The upload inactivity timer restarts on each body chunk or upstream response chunk. A stalled request is disconnected so the client can retry. The service idle clock restarts when the request ends. If a body-bearing request arrives after idle shutdown has begun, the proxy responds with `503` and `Retry-After` so the client can retry.
 
 ## Hooks (`startCommand`, `stopCommand`, `logsCommand`)
 

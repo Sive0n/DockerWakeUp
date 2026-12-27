@@ -10,6 +10,7 @@ import { type Config, type ServiceConfig } from "./config";
 import { touchLastAccess } from "./lastAccess";
 import { triggerWake, waitForReady } from "./wakeManager";
 import { renderWakePage } from "./wakePage";
+import { observeUploadResponse, observeUploadUpstream } from "./uploadActivity";
 
 /** How long a safe (GET/HEAD) non-browser request waits for a waking service. */
 export const RETRY_WAIT_MS = 60_000;
@@ -41,7 +42,10 @@ function baseOptions(route: string, svc: ServiceConfig): Options {
     // Only strips the prefix when it is actually there, so host-routed
     // (unprefixed) paths pass through unchanged
     pathRewrite: { [`^/proxy/${route}`]: "" },
-    onProxyReq: (proxyReq, req) => forwardOriginalHost(proxyReq, req),
+    onProxyReq: (proxyReq, req) => {
+      observeUploadUpstream(req, proxyReq);
+      forwardOriginalHost(proxyReq, req);
+    },
     // WebSocket upgrades fire a separate event and don't go through onProxyReq
     onProxyReqWs: (proxyReq, req) => forwardOriginalHost(proxyReq, req),
   };
@@ -65,7 +69,8 @@ export function createServiceProxy(
 
   return createProxyMiddleware({
     ...baseOptions(route, svc),
-    onProxyRes: (proxyRes) => {
+    onProxyRes: (proxyRes, req) => {
+      observeUploadResponse(req, proxyRes);
       if (countsAsActivity(proxyRes.statusCode)) touchLastAccess(route);
     },
     // A successful WebSocket handshake is activity too — without this, an app

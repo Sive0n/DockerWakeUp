@@ -13,7 +13,7 @@ import { createHostRouter, PROXY_PREFIX_RE, type HostRouter } from "./routing";
 import { createServiceProxy, type ProxyMiddleware } from "./proxy";
 import { getUpdateInfo } from "./updateChecker";
 import { sendWakeStatus, streamWakeLogs } from "./wakeEndpoints";
-import { trackUpload } from "./uploadActivity";
+import { DEFAULT_UPLOAD_IDLE_TIMEOUT_MS, trackUpload } from "./uploadActivity";
 
 export interface WakeProxyApp {
   app: express.Express;
@@ -88,7 +88,13 @@ export function createApp(config: Config, services: ServiceMap): WakeProxyApp {
     const route =
       (prefixed && proxies[prefixed[1]] ? prefixed[1] : null) ?? router.routeForHost(req);
     if (!route || !proxies[route]) return next();
-    if (services[route].trackUploads === true && !trackUpload(route, req, res)) return;
+    const svc = services[route];
+    if (svc.trackUploads === true) {
+      const timeout = (svc.uploadIdleTimeout ?? 0) * 1000;
+      const idleTimeout =
+        timeout >= 1 && timeout <= 2_147_483_647 ? timeout : DEFAULT_UPLOAD_IDLE_TIMEOUT_MS;
+      if (!trackUpload(route, req, res, idleTimeout)) return;
+    }
     proxies[route](req, res, next);
   });
 
