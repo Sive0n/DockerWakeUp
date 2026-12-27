@@ -13,6 +13,7 @@ import { createHostRouter, PROXY_PREFIX_RE, type HostRouter } from "./routing";
 import { createServiceProxy, type ProxyMiddleware } from "./proxy";
 import { getUpdateInfo } from "./updateChecker";
 import { sendWakeStatus, streamWakeLogs } from "./wakeEndpoints";
+import { trackUpload } from "./uploadActivity";
 
 export interface WakeProxyApp {
   app: express.Express;
@@ -87,6 +88,7 @@ export function createApp(config: Config, services: ServiceMap): WakeProxyApp {
     const route =
       (prefixed && proxies[prefixed[1]] ? prefixed[1] : null) ?? router.routeForHost(req);
     if (!route || !proxies[route]) return next();
+    if (!trackUpload(route, req, res)) return;
     proxies[route](req, res, next);
   });
 

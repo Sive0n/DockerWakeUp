@@ -7,6 +7,7 @@ import { getWakeStatus } from "./wakeManager";
 import { getLastAccess, touchLastAccess } from "./lastAccess";
 import { CommandError, runShell } from "./shell";
 import { errorMessage } from "./util";
+import { claimIdleStop, hasInFlightUploads, releaseIdleStop } from "./uploadActivity";
 
 /** The parts of a service config idle shutdown needs. */
 export interface StoppableService {
@@ -81,6 +82,7 @@ export async function checkIdleServices(
  * has one), then the `stopCommand` hook. Errors are logged, never thrown.
  */
 export async function stopService(svc: StoppableService, stillIdle = () => true): Promise<void> {
+  if (hasInFlightUploads(svc.route)) return;
   if (!svc.stopCommand && !svc.composeDir) {
     console.error(`Cannot stop idle service ${svc.route}: no composeDir or stopCommand set`);
     return;
@@ -112,28 +114,34 @@ export async function stopService(svc: StoppableService, stillIdle = () => true)
     if (!stillIdle()) return;
   }
 
-  if (svc.composeDir) {
-    try {
-      await runShell("docker compose stop", cwd);
-    } catch (e) {
-      console.error(`Failed to stop service ${svc.route}:`, stderrOf(e));
-      return;
+  // An upload may have started while the external guard was running.
+  if (!claimIdleStop(svc.route)) return;
+  try {
+    if (svc.composeDir) {
+      try {
+        await runShell("docker compose stop", cwd);
+      } catch (e) {
+        console.error(`Failed to stop service ${svc.route}:`, stderrOf(e));
+        return;
+      }
     }
-  }
 
-  if (svc.stopCommand) {
-    try {
-      await runShell(svc.stopCommand, cwd);
-    } catch (e) {
-      // The service itself is stopped either way
-      console.error(`stopCommand for ${svc.route} failed:`, stderrOf(e) || errorMessage(e));
+    if (svc.stopCommand) {
+      try {
+        await runShell(svc.stopCommand, cwd);
+      } catch (e) {
+        // The service itself is stopped either way
+        console.error(`stopCommand for ${svc.route} failed:`, stderrOf(e) || errorMessage(e));
+      }
     }
-  }
 
-  console.log(`Stopped idle service: ${svc.route}`);
-  // Reset the timer so the checker doesn't re-run the stop for this
-  // (already stopped) service on every pass
-  touchLastAccess(svc.route);
+    console.log(`Stopped idle service: ${svc.route}`);
+    // Reset the timer so the checker doesn't re-run the stop for this
+    // (already stopped) service on every pass
+    touchLastAccess(svc.route);
+  } finally {
+    releaseIdleStop(svc.route);
+  }
 }
 
 function stderrOf(e: unknown): string {

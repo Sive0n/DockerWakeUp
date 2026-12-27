@@ -101,6 +101,8 @@ is only returned to local requests).
 | `stopCommand` | string | — | Hook run **after** `docker compose stop` on idle shutdown. Without a `composeDir` it *is* the stop command. |
 | `logsCommand` | string | — | Custom command for the startup page's log stream (default: `docker compose logs -f`). |
 
+HTTP requests with a body keep their service awake until the response finishes or closes. The idle clock restarts when such a request ends. If a body-bearing request arrives after idle shutdown has begun, the proxy responds with `503` and `Retry-After` so the client can retry.
+
 ## Hooks (`startCommand`, `stopCommand`, `logsCommand`)
 
 Hooks run via `/bin/sh -c` with `composeDir` as the working directory, so any

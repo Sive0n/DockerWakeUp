@@ -1,4 +1,6 @@
 import fs from "fs";
+import { IncomingMessage, ServerResponse } from "http";
+import { Socket } from "net";
 import * as shell from "../src/shell";
 import { CommandError } from "../src/shell";
 import * as wakeManager from "../src/wakeManager";
@@ -9,6 +11,7 @@ import {
   stopService,
 } from "../src/idleShutdown";
 import { getLastAccess, touchLastAccess } from "../src/lastAccess";
+import { trackUpload } from "../src/uploadActivity";
 import { makeTempDir, mockConsole, useTempStateDir } from "./helpers";
 
 jest.mock("../src/shell", () => ({
@@ -138,6 +141,66 @@ describe("checkIdleServices", () => {
 });
 
 describe("stopService", () => {
+  const upload = () => {
+    const req = new IncomingMessage(new Socket());
+    req.headers["transfer-encoding"] = "chunked";
+    return { req, res: new ServerResponse(req) };
+  };
+
+  it("waits for concurrent uploads, including a client abort", async () => {
+    const first = upload();
+    const second = upload();
+    const service = { route: "app", composeDir, canStopCommand: "./can-stop.sh" };
+    expect(trackUpload("app", first.req, first.res)).toBe(true);
+    expect(trackUpload("app", second.req, second.res)).toBe(true);
+    await stopService(service);
+    expect(runShell).not.toHaveBeenCalled();
+
+    first.res.emit("finish");
+    first.res.emit("close");
+    await stopService(service);
+    expect(runShell).not.toHaveBeenCalled();
+
+    second.res.emit("close");
+    await stopService(service);
+    expect(runShell).toHaveBeenLastCalledWith("docker compose stop", composeDir);
+  });
+
+  it("rechecks for an upload that starts while the external guard runs", async () => {
+    const pending = upload();
+    runShell.mockImplementationOnce(async () => {
+      expect(trackUpload("app", pending.req, pending.res)).toBe(true);
+      return ok;
+    });
+    await stopService({ route: "app", composeDir, canStopCommand: "./can-stop.sh" });
+    expect(runShell).toHaveBeenCalledTimes(1);
+    pending.res.emit("close");
+  });
+
+  it("asks new uploads to retry once a stop is committed", async () => {
+    const pending = upload();
+    const writeHead = jest.spyOn(pending.res, "writeHead");
+    let release!: () => void;
+    runShell.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(ok);
+        }),
+    );
+    const stop = stopService({ route: "app", composeDir });
+    try {
+      expect(trackUpload("app", pending.req, pending.res)).toBe(false);
+      expect(writeHead).toHaveBeenCalledWith(503, { "Retry-After": "5" });
+    } finally {
+      release();
+      await stop;
+    }
+
+    const retry = upload();
+    expect(trackUpload("app", retry.req, retry.res)).toBe(true);
+    retry.res.emit("finish");
+  });
+
   it("refuses services with nothing to run", async () => {
     await stopService({ route: "app" });
     expect(console.error).toHaveBeenCalledWith(
